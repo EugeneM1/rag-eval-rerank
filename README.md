@@ -48,6 +48,14 @@ _Not yet run on the full benchmark._
 
 Needs Python 3.10 or newer.
 
+One command does everything (environment, install, index, evaluation, experiments):
+
+```bash
+bash run.sh
+```
+
+Or step by step:
+
 ```bash
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
