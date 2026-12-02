@@ -76,7 +76,17 @@ reranker sees, while cost grows linearly:
 
 ![Rerank depth: quality vs cost](results/rerank_depth.png)
 
-Answer evaluation (`evaluate_answers.py`) has not been run yet.
+**Answer quality.** 25 queries answered by Claude from the top 5 passages, then graded:
+
+| Check | Rate |
+|---|---|
+| Answer cites at least one passage | 96% (24 of 25) |
+| Cites a passage the human answer key marks relevant | 68% (17 of 25) |
+| Judged faithful to its passages by a second model call | 92% (23 of 25) |
+
+Caveats: this is a small sample. Of the two answers marked unfaithful, one was
+an empty response from the model, and the other was flagged by the judge and
+has not been checked by hand. See [results/answers.md](results/answers.md).
 
 ## Run it
 
