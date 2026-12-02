@@ -24,11 +24,15 @@ class SentenceTransformerEmbedder:
     The model runs locally on your machine: no API key, no cost.
     """
 
-    def __init__(self, model_name="sentence-transformers/all-MiniLM-L6-v2"):
+    def __init__(self, model_name="sentence-transformers/all-MiniLM-L6-v2", query_prefix=""):
         from sentence_transformers import SentenceTransformer
 
         self.model_name = model_name
         self.model = SentenceTransformer(model_name)
+        # Some models (the BGE family) were trained with a short instruction
+        # in front of every QUERY, but not in front of documents. Leaving it
+        # off quietly costs accuracy, so we add it here when a model needs it.
+        self.query_prefix = query_prefix
 
     def encode(self, texts):
         # normalize_embeddings=True makes every vector length 1, which means
@@ -37,6 +41,9 @@ class SentenceTransformerEmbedder:
             texts, batch_size=64, normalize_embeddings=True, show_progress_bar=len(texts) > 500
         )
         return np.asarray(vectors, dtype="float32")
+
+    def encode_query(self, query):
+        return self.encode([self.query_prefix + query])
 
 
 # ------------------------------------------------------------ dense retriever
@@ -63,7 +70,7 @@ class DenseRetriever:
         self.index.add(vectors)
 
     def search(self, query, k):
-        query_vector = self.embedder.encode([query])
+        query_vector = self.embedder.encode_query(query)
         scores, ids = self.index.search(query_vector, k)
         # FAISS pads with -1 when it has fewer than k vectors.
         return [(int(i), float(s)) for i, s in zip(ids[0], scores[0]) if i != -1]

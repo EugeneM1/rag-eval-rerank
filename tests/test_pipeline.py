@@ -40,6 +40,9 @@ class FakeEmbedder:
             vectors[row] /= np.linalg.norm(vectors[row]) or 1.0
         return vectors
 
+    def encode_query(self, query):
+        return self.encode([query])
+
 
 class FakeScorer:
     """Pretends to be a cross-encoder: counts words the query and text share."""

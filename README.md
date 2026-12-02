@@ -109,6 +109,7 @@ python build_index.py            # download SciFact, chunk, embed, save index
 python evaluate.py               # compare the five systems
 python evaluate.py --limit 50    # or a quick version first
 python sweep.py                  # rerank depth experiment and chart
+python compare.py                # stronger models and a second dataset (long run)
 
 export ANTHROPIC_API_KEY=your-key-here
 python ask.py "Does vitamin D deficiency affect bone health?"
