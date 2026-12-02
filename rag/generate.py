@@ -35,3 +35,57 @@ def answer(question, passages, client=None, model=DEFAULT_MODEL):
         messages=[{"role": "user", "content": build_prompt(question, passages)}],
     )
     return response.content[0].text
+
+
+def cited_numbers(answer_text, passage_count):
+    """Find which passages an answer cites, e.g. "Yes [1][3]." -> [1, 3].
+
+    Numbers that point at a passage that does not exist are dropped, so a
+    made-up citation like [9] (when only 5 passages were given) never counts.
+    """
+    import re
+
+    numbers = {int(match) for match in re.findall(r"\[(\d+)\]", answer_text)}
+    return sorted(number for number in numbers if 1 <= number <= passage_count)
+
+
+JUDGE_PROMPT = """You are grading an answer produced by a question-answering system.
+
+Passages the system was given:
+
+{passages}
+
+Question: {question}
+
+Answer to grade: {answer}
+
+Is every factual claim in the answer supported by the passages? An answer that
+says the passages do not contain the answer counts as supported.
+Reply with exactly one word: SUPPORTED or UNSUPPORTED."""
+
+
+def judge_faithfulness(question, passages, answer_text, client=None, model=DEFAULT_MODEL):
+    """Ask Claude whether an answer sticks to its sources. Returns True or False.
+
+    This is "LLM as judge": a second model call that grades the first one.
+    It catches hallucination, the failure RAG exists to prevent: an answer
+    that sounds right but says things the retrieved passages never said.
+    """
+    if client is None:
+        import anthropic
+
+        client = anthropic.Anthropic()
+
+    numbered = "\n\n".join(f"[{number}] {text}" for number, text in enumerate(passages, start=1))
+    response = client.messages.create(
+        model=model,
+        max_tokens=10,
+        messages=[
+            {
+                "role": "user",
+                "content": JUDGE_PROMPT.format(passages=numbered, question=question, answer=answer_text),
+            }
+        ],
+    )
+    verdict = response.content[0].text.strip().upper()
+    return verdict.startswith("SUPPORTED")

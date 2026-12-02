@@ -112,6 +112,52 @@ Notice the trade-off it exposes: reranking should raise the quality columns
 and also raise the milliseconds column. Being able to talk about that
 trade-off is what interviewers look for.
 
+### Is the improvement real? (bootstrap confidence intervals)
+
+Say reranking raises nDCG from 0.65 to 0.69 on 300 queries. Is that a real
+improvement, or would a different 300 queries have shown nothing?
+
+`bootstrap_difference` in `rag/metrics.py` answers that. For every query it
+takes the difference between the two systems' scores. Then it redraws 300
+queries at random *with replacement* from those differences, averages them,
+and repeats 10,000 times. The middle 95% of those averages is a confidence
+interval for the true improvement. If the interval sits entirely above zero,
+the gain is statistically significant.
+
+It is a *paired* test: both systems answer the same queries, so comparing
+query by query cancels out how hard each query is. `evaluate.py` writes the
+result for each comparison to `results/significance.md`.
+
+### Where does it still fail? (failure analysis)
+
+`evaluate.py` also writes `results/failures.md`: the queries where the best
+system found nothing relevant in its top 10, with what it wanted and what it
+got. It also counts how many queries reranking improved, hurt, or left alone.
+An average can go up while a chunk of queries gets worse, and reading the
+failures is how you learn why.
+
+### sweep.py: how deep should the reranker look?
+
+Reranking 100 candidates costs twice as much as reranking 50. Does quality
+keep rising? `sweep.py` scores the top 100 candidates once per query, then
+replays "what if we had only reranked the top 5, 10, 20, 50?" from those saved
+scores. It draws quality and cost on one chart. The depth where the quality
+line flattens is the one you would ship.
+
+### evaluate_answers.py: grading the final answers
+
+Everything above measures search. This script measures the answer. For a
+sample of queries it generates an answer and checks:
+
+- **Cited**: did it cite any passage at all?
+- **Citation hit**: did it cite a passage from a document the human answer
+  key marks as relevant? This uses the labels, so no model grades itself.
+- **Faithful**: a second Claude call reads the passages and the answer and
+  says whether every claim is supported. This pattern is called LLM-as-judge.
+
+The judge is itself a model and can be wrong, which is why the citation-hit
+check exists alongside it.
+
 ### rag/generate.py and ask.py: the answer
 
 `ask.py` takes a question, gets 30 candidates from hybrid search, reranks
@@ -123,8 +169,9 @@ reduces made-up answers.
 ### tests/
 
 `test_metrics.py` checks each metric against a tiny example solved by hand.
-`test_pipeline.py` runs the whole flow on four fake documents with stand-in
-models, so the logic can be tested in a fraction of a second without
+`test_experiments.py` covers the bootstrap test, the reports, the depth sweep
+and the answer grading. `test_pipeline.py` runs the whole flow on four fake
+documents with stand-in models, so the logic can be tested in a fraction of a second without
 downloading anything.
 
 ## Questions to be ready for
@@ -137,13 +184,16 @@ downloading anything.
   candidates, so you only rerank a shortlist.
 - **How would this scale to millions of documents?** Swap the exact FAISS
   index for an approximate one (HNSW or IVF), and batch the embedding step.
-- **What is not measured here?** Answer quality. This project evaluates
-  retrieval. Grading the generated answers (faithfulness, correctness) is the
-  natural next step.
+- **How do you know the gain is not noise?** Paired bootstrap confidence
+  intervals over queries. Quote the interval from your own run.
+- **How did you pick 50 candidates for the reranker?** The depth sweep: show
+  the chart and point at where quality flattens.
+- **How do you evaluate the answers?** Citation checks against human labels,
+  plus an LLM judge for faithfulness. Know the weakness: the judge can be wrong.
 
 ## Ideas to extend it
 
 1. Compare chunk sizes (100, 200, 400 words) and chart the effect.
 2. Try a stronger embedding model and see whether reranking still helps as much.
-3. Add answer evaluation: have a model grade whether each answer is supported by its citations.
-4. Point it at your own documents instead of a benchmark.
+3. Point it at your own documents instead of a benchmark.
+4. Check the LLM judge itself: hand-label 30 answers and measure how often the judge agrees with you.

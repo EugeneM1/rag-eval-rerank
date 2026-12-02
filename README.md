@@ -30,12 +30,16 @@ question
 | Retrieval | BM25, dense, and hybrid (reciprocal rank fusion) | `rag/retrievers.py` |
 | Reranking | Cross-encoder re-scores the shortlist | `rag/rerank.py` |
 | Evaluation | Recall@k, MRR@10, nDCG@10, latency, implemented from scratch | `rag/metrics.py`, `evaluate.py` |
+| Significance | Paired bootstrap confidence intervals: is each gain real or luck? | `rag/metrics.py`, `evaluate.py` |
+| Failure analysis | Lists the queries the best system still misses; counts where reranking helped vs hurt | `evaluate.py` |
+| Rerank depth experiment | Quality vs cost as the reranker sees 5 to 100 candidates, with a chart | `sweep.py` |
+| Answer evaluation | Citation checks against the answer key, plus an LLM judge for faithfulness | `evaluate_answers.py` |
 | Generation | Claude answers from the retrieved passages only, with citations | `rag/generate.py`, `ask.py` |
 
 ## Results
 
-Run `python evaluate.py` to produce this table for your machine. It is written
-to `results/results.md`.
+Run `python evaluate.py` to produce the main table, the significance tests and
+the failure report. They are written to the `results/` folder.
 
 <!-- Paste results/results.md here after the first full run. -->
 _Not yet run on the full benchmark._
@@ -52,9 +56,11 @@ pip install -r requirements.txt
 python build_index.py            # download SciFact, chunk, embed, save index
 python evaluate.py               # compare the five systems
 python evaluate.py --limit 50    # or a quick version first
+python sweep.py                  # rerank depth experiment and chart
 
 export ANTHROPIC_API_KEY=your-key-here
 python ask.py "Does vitamin D deficiency affect bone health?"
+python evaluate_answers.py       # grade 25 generated answers
 ```
 
 The first run downloads the dataset and two small models (about 200 MB total).

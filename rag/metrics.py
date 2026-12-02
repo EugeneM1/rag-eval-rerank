@@ -65,3 +65,47 @@ def evaluate_run(run, qrels):
         totals["ndcg@10"] += ndcg_at_k(ranked, relevant, 10)
     count = max(len(run), 1)
     return {name: value / count for name, value in totals.items()}
+
+
+METRICS = {
+    "recall@5": lambda ranked, relevant: recall_at_k(ranked, relevant, 5),
+    "recall@10": lambda ranked, relevant: recall_at_k(ranked, relevant, 10),
+    "mrr@10": lambda ranked, relevant: mrr_at_k(ranked, relevant, 10),
+    "ndcg@10": lambda ranked, relevant: ndcg_at_k(ranked, relevant, 10),
+}
+
+
+def per_query_scores(run, qrels, metric="ndcg@10"):
+    """One score per query, instead of the average. Returns {query_id: score}.
+
+    Averages hide a lot. Per-query scores let us find the queries a system
+    fails on, and test whether a difference between two systems is real.
+    """
+    return {query_id: METRICS[metric](ranked, qrels[query_id]) for query_id, ranked in run.items()}
+
+
+def bootstrap_difference(scores_a, scores_b, samples=10_000, seed=0):
+    """Is system B really better than system A, or did it get lucky on these queries?
+
+    Paired bootstrap, the standard significance test in retrieval research:
+      1. For every query, take the difference (B's score minus A's score).
+      2. Pretend the queries are a random sample of all possible queries:
+         redraw the same number of queries WITH replacement, average the
+         differences, and repeat thousands of times.
+      3. The middle 95% of those averages is a 95% confidence interval.
+
+    If the whole interval is above zero, B beats A by more than chance explains.
+    "Paired" matters: both systems answer the SAME queries, so comparing them
+    query by query cancels out how easy or hard each query is.
+
+    Returns (mean_difference, low, high).
+    """
+    import numpy as np
+
+    query_ids = sorted(scores_a)
+    differences = np.array([scores_b[q] - scores_a[q] for q in query_ids])
+    rng = np.random.default_rng(seed)
+    picks = rng.integers(0, len(differences), size=(samples, len(differences)))
+    resampled_means = differences[picks].mean(axis=1)
+    low, high = np.percentile(resampled_means, [2.5, 97.5])
+    return float(differences.mean()), float(low), float(high)

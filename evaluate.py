@@ -3,7 +3,10 @@
     python evaluate.py              # all test queries
     python evaluate.py --limit 50   # quick check on the first 50 queries
 
-Compares five systems on the same queries and writes a table to results/.
+Compares five systems on the same queries and writes three reports to results/:
+  results.md       the main table (quality and speed for each system)
+  significance.md  are the differences real, or luck? (bootstrap confidence intervals)
+  failures.md      the queries the best system still gets wrong
 """
 
 import argparse
@@ -11,7 +14,7 @@ import json
 import time
 from pathlib import Path
 
-from rag.metrics import evaluate_run
+from rag.metrics import bootstrap_difference, evaluate_run, per_query_scores
 from rag.pipeline import load_retrievers
 from rag.rerank import CrossEncoderScorer, rerank
 from rag.retrievers import chunks_to_docs
@@ -45,6 +48,55 @@ def format_table(rows):
     return "\n".join(lines)
 
 
+def format_significance(runs, qrels, comparisons):
+    """For each (baseline, challenger) pair: how much better, and is it real?"""
+    lines = [
+        "Change in nDCG@10 with a 95% confidence interval (paired bootstrap, 10,000 resamples).",
+        "If the interval does not include 0, the difference is statistically significant.",
+        "",
+        "| Comparison | Change in nDCG@10 | 95% interval | Significant? |",
+        "|---|---|---|---|",
+    ]
+    for baseline, challenger in comparisons:
+        difference, low, high = bootstrap_difference(
+            per_query_scores(runs[baseline], qrels), per_query_scores(runs[challenger], qrels)
+        )
+        significant = "yes" if low > 0 or high < 0 else "no"
+        lines.append(
+            f"| {challenger} vs {baseline} | {difference:+.3f} | {low:+.3f} to {high:+.3f} | {significant} |"
+        )
+    return "\n".join(lines)
+
+
+def format_failures(run, before_run, queries, qrels, system_name, limit=15):
+    """List queries where the system found nothing relevant in its top 10.
+
+    Also counts how often reranking helped or hurt, query by query, because an
+    average gain can hide a group of queries that got worse.
+    """
+    after = per_query_scores(run, qrels)
+    before = per_query_scores(before_run, qrels)
+    helped = sum(1 for q in after if after[q] > before[q])
+    hurt = sum(1 for q in after if after[q] < before[q])
+    misses = [q for q, score in after.items() if score == 0]
+
+    lines = [
+        f"System: {system_name}",
+        "",
+        f"Reranking improved {helped} queries, made {hurt} worse, "
+        f"and left {len(after) - helped - hurt} unchanged.",
+        "",
+        f"{len(misses)} of {len(after)} queries had no relevant document in the top 10. "
+        f"First {min(limit, len(misses))}:",
+        "",
+    ]
+    for query_id in misses[:limit]:
+        lines.append(f"- **{queries[query_id]}**")
+        lines.append(f"  - wanted: {', '.join(qrels[query_id])}")
+        lines.append(f"  - got: {', '.join(run[query_id][:5])}")
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--limit", type=int, default=None, help="only use the first N queries")
@@ -59,21 +111,34 @@ def main():
 
     scorer = CrossEncoderScorer(args.reranker)
     systems = [
-        ("BM25 (keywords)", retrievers["bm25"], None),
-        ("Dense (embeddings)", retrievers["dense"], None),
-        ("Hybrid (BM25 + dense)", retrievers["hybrid"], None),
+        ("BM25", retrievers["bm25"], None),
+        ("Dense", retrievers["dense"], None),
+        ("Hybrid", retrievers["hybrid"], None),
         ("Dense + rerank", retrievers["dense"], scorer),
         ("Hybrid + rerank", retrievers["hybrid"], scorer),
     ]
 
-    rows = []
+    rows, runs = [], {}
     for name, retriever, system_scorer in systems:
         print(f"Running {name} on {len(queries)} queries...")
-        run, milliseconds = run_system(queries, chunks, retriever, system_scorer)
-        rows.append((name, evaluate_run(run, qrels), milliseconds))
+        runs[name], milliseconds = run_system(queries, chunks, retriever, system_scorer)
+        rows.append((name, evaluate_run(runs[name], qrels), milliseconds))
 
     table = format_table(rows)
-    print("\n" + table)
+    significance = format_significance(
+        runs,
+        qrels,
+        [
+            ("BM25", "Dense"),
+            ("Dense", "Hybrid"),
+            ("Dense", "Dense + rerank"),
+            ("Hybrid", "Hybrid + rerank"),
+        ],
+    )
+    failures = format_failures(
+        runs["Hybrid + rerank"], runs["Hybrid"], queries, qrels, "Hybrid + rerank"
+    )
+    print("\n" + table + "\n\n" + significance)
 
     Path("results").mkdir(exist_ok=True)
     header = (
@@ -82,10 +147,12 @@ def main():
         f"Reranker: {args.reranker} over the top {CANDIDATES} candidates\n\n"
     )
     Path("results/results.md").write_text(header + table + "\n")
+    Path("results/significance.md").write_text(significance + "\n")
+    Path("results/failures.md").write_text(failures + "\n")
     Path("results/results.json").write_text(
         json.dumps([{"system": n, "ms_per_query": ms, **s} for n, s, ms in rows], indent=2)
     )
-    print("\nSaved to results/results.md")
+    print("\nSaved results.md, significance.md and failures.md to results/")
 
 
 if __name__ == "__main__":
