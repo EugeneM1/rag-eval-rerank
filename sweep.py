@@ -74,6 +74,9 @@ def save_chart(rows, path):
     quality_axis.plot(depths, [quality for _d, quality, _c in rows], marker="o", color="tab:blue")
     quality_axis.set_xlabel("Candidates reranked per query")
     quality_axis.set_ylabel("nDCG@10 (quality)", color="tab:blue")
+    # Start the quality axis at 0. A zoomed-in axis would make a change of
+    # 0.01 look like a cliff and mislead the reader.
+    quality_axis.set_ylim(0, 1)
 
     cost_axis = quality_axis.twinx()  # second y-axis sharing the same x-axis
     cost_axis.plot(depths, [cost for _d, _q, cost in rows], marker="s", linestyle="--", color="tab:red")

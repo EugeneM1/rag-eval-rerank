@@ -38,11 +38,45 @@ question
 
 ## Results
 
-Run `python evaluate.py` to produce the main table, the significance tests and
-the failure report. They are written to the `results/` folder.
+Full run on a MacBook Pro (CPU). Dataset: scifact (300 queries, 7727 chunks)  
+Embedding model: sentence-transformers/all-MiniLM-L6-v2  
+Reranker: cross-encoder/ms-marco-MiniLM-L-6-v2 over the top 50 candidates
 
-<!-- Paste results/results.md here after the first full run. -->
-_Not yet run on the full benchmark._
+| System | Recall@5 | Recall@10 | MRR@10 | nDCG@10 | ms/query |
+|---|---|---|---|---|---|
+| BM25 | 0.726 | 0.774 | 0.618 | 0.651 | 17 |
+| Dense | 0.743 | 0.803 | 0.610 | 0.653 | 15 |
+| Hybrid | 0.763 | 0.827 | 0.664 | 0.700 | 29 |
+| Dense + rerank | 0.752 | 0.818 | 0.670 | 0.699 | 114 |
+| Hybrid + rerank | 0.758 | 0.824 | 0.670 | 0.701 | 134 |
+
+**Are the differences real?** Change in nDCG@10 with a 95% confidence interval
+(paired bootstrap over the 300 queries, 10,000 resamples):
+
+| Comparison | Change in nDCG@10 | 95% interval | Significant? |
+|---|---|---|---|
+| Dense vs BM25 | +0.002 | -0.037 to +0.040 | no |
+| Hybrid vs Dense | +0.047 | +0.021 to +0.072 | yes |
+| Dense + rerank vs Dense | +0.045 | +0.014 to +0.077 | yes |
+| Hybrid + rerank vs Hybrid | +0.001 | -0.027 to +0.030 | no |
+
+**What the numbers say**
+
+- Keyword search and embeddings are tied on their own (0.651 vs 0.653, not significant).
+- Combining them is the biggest win: hybrid adds +0.047 nDCG@10, and the interval excludes zero.
+- Reranking helps dense retrieval (+0.045, significant) but adds nothing on top
+  of hybrid (+0.001, not significant) while costing about 4.6x the latency
+  (134 ms vs 29 ms per query). Query by query, it improved 51 and hurt 59.
+- So on this dataset, with these models, the setup to ship is hybrid without the reranker.
+- 48 of 300 queries still have no relevant document in the top 10. See
+  [results/failures.md](results/failures.md).
+
+**Rerank depth.** Quality stays flat (0.69 to 0.70) however many candidates the
+reranker sees, while cost grows linearly:
+
+![Rerank depth: quality vs cost](results/rerank_depth.png)
+
+Answer evaluation (`evaluate_answers.py`) has not been run yet.
 
 ## Run it
 

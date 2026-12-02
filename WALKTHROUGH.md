@@ -108,9 +108,16 @@ Runs all test queries through five systems (BM25, dense, hybrid, dense +
 rerank, hybrid + rerank), computes the metrics and the time per query, and
 writes a table. The table is the headline of the project.
 
-Notice the trade-off it exposes: reranking should raise the quality columns
-and also raise the milliseconds column. Being able to talk about that
-trade-off is what interviewers look for.
+What the real run showed (see the README for the numbers): hybrid search was
+the significant win, and reranking helped embeddings alone but added nothing
+on top of hybrid while making each query about 4.6x slower. That is a more
+interesting result than "everything helped". The honest conclusion is to ship
+hybrid without the reranker on this dataset, and being able to say *why you
+would not use a technique* is what interviewers look for.
+
+One likely reason: the reranker was trained on web search questions (MS
+MARCO), while SciFact queries are scientific claims. A reranker trained on
+closer data might do better. That is a hypothesis you could test, not a fact.
 
 ### Is the improvement real? (bootstrap confidence intervals)
 

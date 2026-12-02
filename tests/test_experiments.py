@@ -22,6 +22,7 @@ def make_fake_client(replies):
             @staticmethod
             def create(**_kwargs):
                 class Block:
+                    type = "text"
                     text = remaining.pop(0)
 
                 class Response:
@@ -77,6 +78,8 @@ def test_cited_numbers_ignores_citations_that_do_not_exist():
 def test_judge_reads_the_verdict():
     assert judge_faithfulness("q", ["p"], "a", client=make_fake_client(["SUPPORTED"])) is True
     assert judge_faithfulness("q", ["p"], "a", client=make_fake_client(["Unsupported."])) is False
+    assert judge_faithfulness("q", ["p"], "a", client=make_fake_client(["Verdict: SUPPORTED"])) is True
+    assert judge_faithfulness("q", ["p"], "a", client=make_fake_client([""])) is False
 
 
 def test_rerank_at_depth_only_touches_the_head():

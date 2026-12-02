@@ -21,6 +21,16 @@ def build_prompt(question, passages):
     return f"Passages:\n\n{numbered}\n\nQuestion: {question}"
 
 
+def response_text(response):
+    """Pull the written answer out of a Claude response.
+
+    A response is a list of "blocks". Newer models may put a thinking block
+    (their private reasoning) before the text block, so we cannot just take
+    the first block. We keep only the blocks whose type is "text".
+    """
+    return "".join(block.text for block in response.content if block.type == "text").strip()
+
+
 def answer(question, passages, client=None, model=DEFAULT_MODEL):
     """Ask Claude the question, grounded in the passages. Returns the answer text."""
     if client is None:
@@ -30,11 +40,11 @@ def answer(question, passages, client=None, model=DEFAULT_MODEL):
 
     response = client.messages.create(
         model=model,
-        max_tokens=600,
+        max_tokens=2000,
         system=SYSTEM_PROMPT,
         messages=[{"role": "user", "content": build_prompt(question, passages)}],
     )
-    return response.content[0].text
+    return response_text(response)
 
 
 def cited_numbers(answer_text, passage_count):
@@ -79,7 +89,7 @@ def judge_faithfulness(question, passages, answer_text, client=None, model=DEFAU
     numbered = "\n\n".join(f"[{number}] {text}" for number, text in enumerate(passages, start=1))
     response = client.messages.create(
         model=model,
-        max_tokens=10,
+        max_tokens=1000,  # leaves room for the model to think before its one-word verdict
         messages=[
             {
                 "role": "user",
@@ -87,5 +97,6 @@ def judge_faithfulness(question, passages, answer_text, client=None, model=DEFAU
             }
         ],
     )
-    verdict = response.content[0].text.strip().upper()
-    return verdict.startswith("SUPPORTED")
+    verdict = response_text(response).upper()
+    # Check for UNSUPPORTED first, because the word SUPPORTED is inside it.
+    return "UNSUPPORTED" not in verdict and "SUPPORTED" in verdict

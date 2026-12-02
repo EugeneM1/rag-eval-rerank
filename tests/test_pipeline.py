@@ -141,11 +141,15 @@ def test_generation_sends_numbered_passages_to_the_model():
             def create(**kwargs):
                 FakeClient.sent = kwargs
 
+                class Thinking:
+                    type = "thinking"  # no .text, like the real thing
+
                 class Block:
+                    type = "text"
                     text = "Yes [1]."
 
                 class Response:
-                    content = [Block()]
+                    content = [Thinking(), Block()]
 
                 return Response()
 
